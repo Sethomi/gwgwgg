@@ -128,7 +128,7 @@ async def cmd_start(message: Message) -> None:
         reply_markup=get_start_keyboard(),
     )
 
-@dp.message(F.text.startswith(".auth") | Command("auth") | F.text.startswith(".add") | Command("add"))
+@dp.message(lambda msg: bool(msg.text and msg.text.split()[0].lower() in {".auth", "/auth", ".add", "/add"}))
 async def cmd_auth_seller(message: Message) -> None:
     sender_id = message.from_user.id
     sender_username = message.from_user.username
@@ -194,7 +194,7 @@ async def cmd_auth_seller(message: Message) -> None:
             f"✅ Пользователь @{clean_username} зарегистрирован в программе продавцов NFT.\nВсего продавцов: {total}"
         )
 
-@dp.message(F.text.startswith(".sellers") | Command("sellers"))
+@dp.message(lambda msg: bool(msg.text and msg.text.split()[0].lower() in {".sellers", "/sellers"}))
 async def cmd_sellers(message: Message) -> None:
     if not is_registered_seller(message.from_user.id, message.from_user.username):
         await message.answer("Команда для зарегистрированных продавцов NFT.")
