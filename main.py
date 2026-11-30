@@ -35,25 +35,10 @@ dp = Dispatcher()
 
 # Настройки Mini App
 MINI_APP_URL = os.getenv("MINI_APP_URL", "https://sethomi.github.io/opnsit/")
-MINI_APP_SHORT_NAME = os.getenv("MINI_APP_SHORT_NAME", "app")
-MINI_APP_DIRECT_LINK = os.getenv("MINI_APP_DIRECT_LINK")
-
-BOT_USERNAME: str | None = None
 
 def get_start_keyboard() -> InlineKeyboardMarkup:
-    """Возвращает инлайн-кнопку для открытия Mini App.
-    Если настроена прямая ссылка или имя приложения в BotFather, использует её,
-    чтобы Telegram не показывал всплывающее окно с внешним URL сайта."""
-    if MINI_APP_DIRECT_LINK:
-        return InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="Открыть Stellar Shop", url=MINI_APP_DIRECT_LINK)]
-        ])
-    if BOT_USERNAME and MINI_APP_SHORT_NAME:
-        return InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="Открыть Stellar Shop", url=f"https://t.me/{BOT_USERNAME}/{MINI_APP_SHORT_NAME}")]
-        ])
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="Открыть Stellar Shop", web_app=WebAppInfo(url=MINI_APP_URL))]
+        [InlineKeyboardButton(text="Открыть STR", web_app=WebAppInfo(url=MINI_APP_URL))]
     ])
 
 SELLER_IDS = {
@@ -299,16 +284,7 @@ async def handle_gram_reject_offer(call: CallbackQuery) -> None:
     await call.answer("❌ Вы отклонили оффер.\n\nСделка отменена. GRAM не списаны.", show_alert=True)
 
 async def main() -> None:
-    global BOT_USERNAME
     log.info("Запуск бота...")
-
-    try:
-        me = await bot.get_me()
-        BOT_USERNAME = me.username
-        log.info("Авторизован как @%s", BOT_USERNAME)
-    except Exception:
-        log.exception("Не удалось получить информацию о боте")
-
     await bot.delete_webhook(drop_pending_updates=True)
     await dp.start_polling(bot)
 
