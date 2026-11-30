@@ -41,12 +41,52 @@ def get_start_keyboard() -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="Открыть STR", web_app=WebAppInfo(url=MINI_APP_URL))]
     ])
 
-SELLER_IDS = {
-    8457857107, 8766135050, 5598926953
-}
+SELLER_FILE = BASE_DIR / "sellers.json"
+INITIAL_SELLER_IDS = {8457857107, 8766135050, 5598926953}
 
-def is_registered_seller(user_id: int) -> bool:
-    return user_id in SELLER_IDS
+def _load_sellers() -> tuple[set[int], set[str]]:
+    ids = set(INITIAL_SELLER_IDS)
+    usernames: set[str] = set()
+    if SELLER_FILE.exists():
+        try:
+            data = json.loads(SELLER_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                ids.update(int(x) for x in data.get("ids", []))
+                usernames.update(str(x).lstrip("@").lower() for x in data.get("usernames", []))
+            elif isinstance(data, list):
+                for item in data:
+                    s = str(item).strip()
+                    if s.isdigit():
+                        ids.add(int(s))
+                    else:
+                        usernames.add(s.lstrip("@").lower())
+        except Exception:
+            log.exception("Не удалось прочитать sellers.json")
+    return ids, usernames
+
+def _save_sellers() -> None:
+    try:
+        SELLER_FILE.write_text(
+            json.dumps(
+                {"ids": list(SELLER_IDS), "usernames": list(SELLER_USERNAMES)},
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+    except Exception:
+        log.exception("Не удалось сохранить sellers.json")
+
+SELLER_IDS, SELLER_USERNAMES = _load_sellers()
+
+def is_registered_seller(user_id: int, username: str | None = None) -> bool:
+    if user_id in SELLER_IDS:
+        return True
+    if username and username.lower().lstrip("@") in SELLER_USERNAMES:
+        SELLER_IDS.add(user_id)
+        _save_sellers()
+        return True
+    return False
 
 NOT_REGISTERED_TEXT = "К сожалению, вы не зарегистрированы в нашей программе продавцов NFT."
 
@@ -88,36 +128,89 @@ async def cmd_start(message: Message) -> None:
         reply_markup=get_start_keyboard(),
     )
 
-@dp.message(Command("add"))
-async def cmd_add_seller(message: Message) -> None:
-    if not is_registered_seller(message.from_user.id):
+@dp.message(F.text.startswith(".auth") | Command("auth") | F.text.startswith(".add") | Command("add"))
+async def cmd_auth_seller(message: Message) -> None:
+    sender_id = message.from_user.id
+    sender_username = message.from_user.username
+    if not is_registered_seller(sender_id, sender_username):
         await message.answer("Команда для зарегистрированных продавцов NFT.")
         return
+
     parts = (message.text or "").split()
     if len(parts) != 2:
-        await message.answer("Формат: /add <ID>\nПример: /add 123456789")
+        await message.answer("Формат: .auth <ID или @username>\nПримеры:\n.auth 123456789\n.auth @username")
         return
-    raw_id = parts[1]
-    if not raw_id.isdigit():
-        await message.answer(f"❌ ID должен состоять из цифр.\nВы ввели: {raw_id}")
+
+    target = parts[1].strip()
+
+    if target.isdigit():
+        new_id = int(target)
+        if new_id == sender_id:
+            await message.answer("Вы уже зарегистрированы в программе продавцов.")
+            return
+        if new_id in SELLER_IDS:
+            await message.answer(f"✅ Пользователь с ID {new_id} уже зарегистрирован.")
+            return
+        SELLER_IDS.add(new_id)
+        _save_sellers()
+        total = len(SELLER_IDS) + len(SELLER_USERNAMES)
+        await message.answer(
+            f"✅ Пользователь с ID {new_id} зарегистрирован в программе продавцов NFT.\nВсего продавцов: {total}"
+        )
         return
-    new_id = int(raw_id)
-    if new_id == message.from_user.id:
+
+    clean_username = target.lstrip("@").lower()
+    if not clean_username:
+        await message.answer("❌ Укажите корректный юзернейм или ID.")
+        return
+
+    if sender_username and clean_username == sender_username.lower():
         await message.answer("Вы уже зарегистрированы в программе продавцов.")
         return
-    if new_id in SELLER_IDS:
-        await message.answer(f"✅ Пользователь {new_id} уже зарегистрирован.")
-        return
-    SELLER_IDS.add(new_id)
-    await message.answer(f"✅ Пользователь {new_id} зарегистрирован в программе продавцов NFT.\nВсего продавцов: {len(SELLER_IDS)}")
 
-@dp.message(Command("sellers"))
+    if clean_username in SELLER_USERNAMES:
+        await message.answer(f"✅ Пользователь @{clean_username} уже зарегистрирован.")
+        return
+
+    resolved_id: int | None = None
+    try:
+        chat = await bot.get_chat(f"@{clean_username}")
+        resolved_id = chat.id
+    except Exception:
+        pass
+
+    SELLER_USERNAMES.add(clean_username)
+    if resolved_id:
+        SELLER_IDS.add(resolved_id)
+    _save_sellers()
+
+    total = len(SELLER_IDS) + len(SELLER_USERNAMES)
+    if resolved_id:
+        await message.answer(
+            f"✅ Пользователь @{clean_username} (ID: {resolved_id}) зарегистрирован в программе продавцов NFT.\nВсего продавцов: {total}"
+        )
+    else:
+        await message.answer(
+            f"✅ Пользователь @{clean_username} зарегистрирован в программе продавцов NFT.\nВсего продавцов: {total}"
+        )
+
+@dp.message(F.text.startswith(".sellers") | Command("sellers"))
 async def cmd_sellers(message: Message) -> None:
-    if not is_registered_seller(message.from_user.id):
+    if not is_registered_seller(message.from_user.id, message.from_user.username):
         await message.answer("Команда для зарегистрированных продавцов NFT.")
         return
-    lines = [f"{i + 1}. {sid}" for i, sid in enumerate(sorted(SELLER_IDS))]
-    await message.answer(f"👥 Зарегистрированные продавцы ({len(SELLER_IDS)}):\n" + "\n".join(lines))
+
+    lines = []
+    idx = 1
+    for sid in sorted(SELLER_IDS):
+        lines.append(f"{idx}. ID: {sid}")
+        idx += 1
+    for uname in sorted(SELLER_USERNAMES):
+        lines.append(f"{idx}. @{uname}")
+        idx += 1
+
+    total = len(lines)
+    await message.answer(f"👥 Зарегистрированные продавцы ({total}):\n" + "\n".join(lines))
 
 async def edit_callback_message_markup(call: CallbackQuery, reply_markup: InlineKeyboardMarkup | None) -> bool:
     if call.inline_message_id:
@@ -136,7 +229,7 @@ async def handle_inline_query(inline_query: InlineQuery) -> None:
     if not query_text:
         await inline_query.answer([], cache_time=1, is_personal=True)
         return
-    if not is_registered_seller(inline_query.from_user.id):
+    if not is_registered_seller(inline_query.from_user.id, inline_query.from_user.username):
         await inline_query.answer([InlineQueryResultArticle(
             id="not_registered", title="📋 Программа продавцов NFT", description=NOT_REGISTERED_TEXT,
             input_message_content=InputTextMessageContent(message_text=NOT_REGISTERED_TEXT),
