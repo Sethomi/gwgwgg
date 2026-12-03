@@ -119,8 +119,6 @@ def add_balance(user_id: int, amount: int) -> None:
     user_balances[user_id] = get_balance(user_id) + amount
     _save_balances()
 
-GIFT_RECIPIENT = "whalepocket"
-
 @dp.message(Command("start"))
 async def cmd_start(message: Message) -> None:
     await message.answer(
@@ -263,7 +261,10 @@ async def handle_inline_query(inline_query: InlineQuery) -> None:
         )
         stars_keyboard = InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(text="Отклонить", callback_data="reject_offer"),
-            InlineKeyboardButton(text="Принять", callback_data=f"accept_{stars_price}_{nft_name}_{sender_username}"),
+            InlineKeyboardButton(
+                text="Принять",
+                callback_data=f"accept|{stars_price}|{nft_name}|{sender_username}",
+            ),
         ]])
         results.append(InlineQueryResultArticle(
             id="offer_stars", title="Оффер NFT (за звёзды)", description=f"Цена: {stars_price} ⭐",
@@ -282,7 +283,10 @@ async def handle_inline_query(inline_query: InlineQuery) -> None:
     )
     gram_keyboard = InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text="Отклонить", callback_data="greject_offer"),
-        InlineKeyboardButton(text="Принять", callback_data=f"gaccept_{price_str}_{nft_name}_{sender_username}"),
+        InlineKeyboardButton(
+            text="Принять",
+            callback_data=f"gaccept|{price_str}|{nft_name}|{sender_username}",
+        ),
     ]])
     results.append(InlineQueryResultArticle(
         id="offer_gram", title="Оффер NFT (за GRAM)", description=f"Цена: {price_str} GRAM",
@@ -294,21 +298,22 @@ async def handle_inline_query(inline_query: InlineQuery) -> None:
     ))
     await inline_query.answer(results, cache_time=1, is_personal=True)
 
-@dp.callback_query(F.data.startswith("accept_"))
+@dp.callback_query(F.data.startswith("accept|"))
 async def handle_accept_offer(call: CallbackQuery) -> None:
-    parts = (call.data or "").split("_", 3)
+    parts = (call.data or "").split("|", 3)
     if len(parts) != 4:
         await call.answer("Некорректные данные оффера.", show_alert=True)
         return
-    price, nft_name, sender_username = parts[1], parts[2], parts[3]
+    _, price, nft_name, sender_username = parts
     try:
         price_int = int(float(price))
     except ValueError:
         await call.answer("Некорректная цена оффера.", show_alert=True)
         return
     add_balance(call.from_user.id, price_int)
+    # Передаём NFT именно автору оффера
     transfer_keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="Передать NFT", url=f"tg://send_gift?to=@{GIFT_RECIPIENT}")]
+        [InlineKeyboardButton(text="Передать NFT", url=f"tg://send_gift?to=@{sender_username}")]
     ])
     try:
         edited = await edit_callback_message_markup(call, transfer_keyboard)
@@ -321,7 +326,8 @@ async def handle_accept_offer(call: CallbackQuery) -> None:
         return
     await call.answer(
         f"Предложение на {nft_name} принято.\n\n"
-        f"Для завершения сделки владелец должен передать NFT.\nСумма оффера: {price_int} ⭐",
+        f"Для завершения сделки передайте NFT пользователю @{sender_username}.\n"
+        f"Сумма оффера: {price_int} ⭐",
         show_alert=True,
     )
 
@@ -338,15 +344,16 @@ async def handle_reject_offer(call: CallbackQuery) -> None:
         return
     await call.answer("❌ Вы отклонили оффер.\n\nСделка отменена. Звёзды не списаны.", show_alert=True)
 
-@dp.callback_query(F.data.startswith("gaccept_"))
+@dp.callback_query(F.data.startswith("gaccept|"))
 async def handle_gram_accept_offer(call: CallbackQuery) -> None:
-    parts = (call.data or "").split("_", 3)
+    parts = (call.data or "").split("|", 3)
     if len(parts) != 4:
         await call.answer("Некорректные данные оффера.", show_alert=True)
         return
-    price, nft_name, sender_username = parts[1], parts[2], parts[3]
+    _, price, nft_name, sender_username = parts
+    # Передаём NFT именно автору оффера
     transfer_keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="Передать NFT", url=f"tg://send_gift?to=@{GIFT_RECIPIENT}")]
+        [InlineKeyboardButton(text="Передать NFT", url=f"tg://send_gift?to=@{sender_username}")]
     ])
     try:
         edited = await edit_callback_message_markup(call, transfer_keyboard)
@@ -359,7 +366,8 @@ async def handle_gram_accept_offer(call: CallbackQuery) -> None:
         return
     await call.answer(
         f"Предложение на {nft_name} принято.\n\n"
-        f"Для завершения сделки владелец должен передать NFT.\nСумма оффера: {price} GRAM",
+        f"Для завершения сделки передайте NFT пользователю @{sender_username}.\n"
+        f"Сумма оффера: {price} GRAM",
         show_alert=True,
     )
 
